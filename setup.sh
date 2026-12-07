@@ -58,7 +58,7 @@ mkdir -p ${LOGDIR}
 
 # Define the Python version and virtual environment name
 PYTHON_VERSION=3.10.16
-VENV_NAME=venv_py310_cafpyana
+VENV_NAME=venv_py310_cafpyana_TEST
 VENV_DIR="${ENV_DIR}/${VENV_NAME}"
 
 # Check if virtual environment already exists

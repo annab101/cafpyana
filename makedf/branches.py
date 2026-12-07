@@ -179,10 +179,21 @@ trkbranches = [
     trkbranch + "crthit.distance",
     trkbranch + "crthit.hit.time",
     trkbranch + "crthit.hit.pe",
+    trkbranch + "chi2pid.0.pid_ndof",
+    trkbranch + "chi2pid.0.chi2_muon",
+    trkbranch + "chi2pid.0.chi2_proton",
+    trkbranch + "chi2pid.0.pida",
+    trkbranch + "chi2pid.1.pid_ndof",
+    trkbranch + "chi2pid.1.chi2_muon",
+    trkbranch + "chi2pid.1.chi2_proton",
+    trkbranch + "chi2pid.1.pida",
     trkbranch + "chi2pid.2.pid_ndof",
     trkbranch + "chi2pid.2.chi2_muon",
     trkbranch + "chi2pid.2.chi2_proton",
     trkbranch + "chi2pid.2.pida",
+    trkbranch + "calo.0.nhit",
+    trkbranch + "calo.1.nhit",
+    trkbranch + "calo.2.nhit",
 ] + pfpbranches
 
 trkmcsbranches = [
@@ -858,3 +869,5 @@ spinetpart_moduleids_branches = [
 spinetpart_originchildrenid_branches = [
     spinetpart + "orig_children_id"             # Original ID of the children particles.
 ]
+
+

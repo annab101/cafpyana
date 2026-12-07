@@ -12,6 +12,10 @@ PDG = {
     "muon": [13, "muon", 0.105,],
     "proton": [2212, "proton", 0.938272,],
     "neutron": [2112, "neutron", 0.9395654,],
+    "deuteron": [1000010020, "deuteron", 1.87561294500],
+    "triton": [1000010030, "triton", 2.80892113668],
+    "helion": [1000020030, "helion", 2.80839161112],
+    "alpha": [1000020040, "alpha", 3.7273794118],
     "pizero": [111, "pizero", 0.1349768],
     "pipm": [211, "piplus", 0.13957039],
     "argon": [1000180400, "argon", (18*0.938272 + 22*0.9395654)],
@@ -23,7 +27,7 @@ PDG = {
     "sigma_0": [3212, "sigma_0", 1.19246],
     "lambda_p_c": [4122, "lambda_p_c", 2.28646],
     "sigma_pp_c": [4222, "sigma_pp_c", 2.45397],
-    "electron": [11, "electron", 0.510998950],
+    "electron": [11, "electron", 0.000510998950],
     "sigma_p_c": [4212, "sigma_p_c", 2.4529],
 }
 
@@ -34,7 +38,12 @@ TRUE_KE_THRESHOLDS = {"nmu_27MeV": ["muon", 0.027],
                       "np_20MeV": ["proton", 0.02],
                       "np_50MeV": ["proton", 0.05],
                       "npi_30MeV": ["pipm", 0.03],
-                      "nn_0MeV": ["neutron", 0.0]
+                      "nn_0MeV": ["neutron", 0.0],
+                      "nd_43MeV": ["deuteron", 0.043],
+                      "nmu_100MeV": ["muon", 0.1],
+                      "np_46MeV": ["proton", 0.046],
+                      "nd_65MeV": ["deuteron", 0.065],
+                      "nmu_138MeV": ["muon", 0.138]
                       }
 
 def make_envdf(f):
@@ -69,6 +78,10 @@ def make_hdrdf(f):
 
 def make_mchdrdf(f):
     hdr = loadbranches(f["recTree"], mchdrbranches).rec.hdr
+    return hdr
+
+def make_mchdrdf2(f):
+    hdr = loadbranches(f["recTree"], mchdrbranches)
     return hdr
 
 def make_potdf_bnb(f):
@@ -106,6 +119,36 @@ def make_mcnudf(f, include_weights=False, multisim_nuniv=100, genie_multisim_nun
         det = "ICARUS"
 
     mcdf = make_mcdf(f)
+    mcdf["ind"] = mcdf.index.get_level_values(1)
+    if include_weights:
+        if len(wgt_types) == 0:
+            print("include_weights is set to True, pass at least one type of wgt to save")
+        else:
+            df_list = []
+            if "bnb" in wgt_types:
+                bnbwgtdf = bnbsyst.bnbsyst(f, mcdf.ind, multisim_nuniv=multisim_nuniv, slim=slim)
+                df_list.append(bnbwgtdf)
+            if "genie" in wgt_types:
+                geniewgtdf = geniesyst.geniesyst(f, mcdf.ind, multisim_nuniv=genie_multisim_nuniv, slim=slim, systematics=genie_systematics)
+                df_list.append(geniewgtdf)
+            if "g4" in wgt_types:
+                g4wgtdf = g4syst.g4syst(f, mcdf.ind)
+                df_list.append(g4wgtdf)
+
+            wgtdf = pd.concat(df_list, axis=1)
+            mcdf = multicol_concat(mcdf, wgtdf)
+
+    return mcdf
+
+def make_mcnudf_withPrim(f, include_weights=False, multisim_nuniv=100, genie_multisim_nuniv=100, wgt_types=["bnb","genie","g4"], slim=False, genie_systematics=None):
+    # ----- sbnd or icarus? -----
+    det = loadbranches(f["recTree"], ["rec.hdr.det"]).rec.hdr.det
+    if (1 == det.unique()):
+        det = "SBND"
+    else:
+        det = "ICARUS"
+
+    mcdf = make_mcdf_withPrim(f)
     mcdf["ind"] = mcdf.index.get_level_values(1)
     if include_weights:
         if len(wgt_types) == 0:
@@ -259,7 +302,7 @@ def make_trkdf(f, scoreCut=False, requiret0=False, requireCosmic=False, mcs=Fals
             # dedx_bias = (dedx_redo - trkhitdf.dedx) / trkhitdf.dedx
             # trkhitdf["dedx_bias"] = dedx_bias
             # print("bias", list(dedx_bias.head()))
-            for par in ['muon', 'proton']:
+            for par in ['muon', 'proton', 'deuteron', 'kaon']:
                 this_chi2_new, this_chi2_ndof = chi2pid.chi2par(trkhitdf, dedxname="dedx_redo", par=par)
                 this_chi2_col = ('pfp', 'trk', 'chi2pid', 'I' + str(plane), 'chi2_' + par + '_new', '')
                 this_ndof_col = ('pfp', 'trk', 'chi2pid', 'I' + str(plane), 'ndof_' + par + '_new', '')
@@ -359,9 +402,10 @@ def make_trktruehitdf(f, plane=2):
     return df
 
 def make_slcdf(f):
-    slcdf = loadbranches(f["recTree"], slcbranches)
+    slcdf = loadbranches(f["recTree"], slcbranches + barycenterFMbranches)
     slcdf = slcdf.rec
     slc_mcdf = make_mcdf(f, slc_mcbranches, slc_mcprimbranches)
+    #slc_mcdf = make_mcdf_withPrim(f, slc_mcbranches, slc_mcprimbranches) #(for master's students)
     slc_mcdf.columns = pd.MultiIndex.from_tuples([tuple(["slc", "truth"] + list(c)) for c in slc_mcdf.columns])
     slcdf = multicol_merge(slcdf, slc_mcdf, left_index=True, right_index=True, how="left", validate="one_to_one")
 
@@ -396,6 +440,10 @@ def make_mcdf(f, branches=mcbranches, primbranches=mcprimbranches):
     mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==310).groupby(level=[0,1]).sum().rename("nk0"))
     mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==3112).groupby(level=[0,1]).sum().rename("nsm"))
     mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==3222).groupby(level=[0,1]).sum().rename("nsp"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==1000010020).groupby(level=[0,1]).sum().rename("nd"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==1000010030).groupby(level=[0,1]).sum().rename("nt"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==1000020030).groupby(level=[0,1]).sum().rename("nhe3"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==1000020040).groupby(level=[0,1]).sum().rename("na"))
 
     # particle counts w/ threshold
     for identifier, (particle, threshold) in TRUE_KE_THRESHOLDS.items():
@@ -416,10 +464,125 @@ def make_mcdf(f, branches=mcbranches, primbranches=mcprimbranches):
     edf = mcprimdf[np.abs(mcprimdf.pdg)==11].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
     edf.columns = pd.MultiIndex.from_tuples([tuple(["e"] + list(c)) for c in edf.columns])
 
+    # deuteron info
+    h2df = mcprimdf[np.abs(mcprimdf.pdg)==1000010020].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    h2df.columns = pd.MultiIndex.from_tuples([tuple(["h2"] + list(c)) for c in h2df.columns])
+
+    # triton info
+    h3df = mcprimdf[np.abs(mcprimdf.pdg)==1000010030].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    h3df.columns = pd.MultiIndex.from_tuples([tuple(["h3"] + list(c)) for c in h3df.columns])
+
+    # helion info
+    he3df = mcprimdf[np.abs(mcprimdf.pdg)==1000020030].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    he3df.columns = pd.MultiIndex.from_tuples([tuple(["he3"] + list(c)) for c in he3df.columns])
+
+    #alpha info
+    he4df = mcprimdf[np.abs(mcprimdf.pdg)==1000020040].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    he4df.columns = pd.MultiIndex.from_tuples([tuple(["he4"] + list(c)) for c in he4df.columns])
+
     mcdf = multicol_merge(mcdf, mudf, left_index=True, right_index=True, how="left", validate="one_to_one")
     mcdf = multicol_merge(mcdf, cpidf, left_index=True, right_index=True, how="left", validate="one_to_one")
     mcdf = multicol_merge(mcdf, pdf, left_index=True, right_index=True, how="left", validate="one_to_one")
     mcdf = multicol_merge(mcdf, edf, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, h2df, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, h3df, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, he3df, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, he4df, left_index=True, right_index=True, how="left", validate="one_to_one")
+
+    # primary track variables
+    mcdf.loc[:, ('mu','totp','')] = np.sqrt(mcdf.mu.genp.x**2 + mcdf.mu.genp.y**2 + mcdf.mu.genp.z**2)
+    mcdf.loc[:, ('p','totp','')] = np.sqrt(mcdf.p.genp.x**2 + mcdf.p.genp.y**2 + mcdf.p.genp.z**2)
+
+    # opening angles
+    mcdf.loc[:, ('mu','dir','x')] = mcdf.mu.genp.x/mcdf.mu.totp
+    mcdf.loc[:, ('mu','dir','y')] = mcdf.mu.genp.y/mcdf.mu.totp
+    mcdf.loc[:, ('mu','dir','z')] = mcdf.mu.genp.z/mcdf.mu.totp
+    mcdf.loc[:, ('p','dir','x')] = mcdf.p.genp.x/mcdf.p.totp
+    mcdf.loc[:, ('p','dir','y')] = mcdf.p.genp.y/mcdf.p.totp
+    mcdf.loc[:, ('p','dir','z')] = mcdf.p.genp.z/mcdf.p.totp
+
+    return mcdf
+
+def make_mcdf_withPrim(f, branches=mcbranches, primbranches=mcprimbranches):
+    # load the df
+    mcdf = loadbranches(f["recTree"], branches)
+    while mcdf.columns.nlevels > 2:
+        mcdf.columns = mcdf.columns.droplevel(0)
+
+    # Add in primary particle info
+    mcprimdf = loadbranches(f["recTree"], primbranches)
+    while mcprimdf.columns.nlevels > 2:
+        mcprimdf.columns = mcprimdf.columns.droplevel(0)
+
+    mcprimdf.index = mcprimdf.index.rename(mcdf.index.names[:2] + mcprimdf.index.names[2:])
+
+    max_proton_KE = mcprimdf[np.abs(mcprimdf.pdg)==PDG["proton"][0]].genE.groupby(level=[0,1]).max() - PDG["proton"][2]
+    mcdf = multicol_add(mcdf, max_proton_KE.rename("max_proton_ke"), default=0.)
+
+    mcdf.max_proton_ke = mcdf.max_proton_ke.fillna(0.)
+
+    # particle counts
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==2112).groupby(level=[0,1]).sum().rename("nn"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==2212).groupby(level=[0,1]).sum().rename("np"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==13).groupby(level=[0,1]).sum().rename("nmu"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==211).groupby(level=[0,1]).sum().rename("npi"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==111).groupby(level=[0,1]).sum().rename("npi0"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==22).groupby(level=[0,1]).sum().rename("ng"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==321).groupby(level=[0,1]).sum().rename("nk"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==310).groupby(level=[0,1]).sum().rename("nk0"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==3112).groupby(level=[0,1]).sum().rename("nsm"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==3222).groupby(level=[0,1]).sum().rename("nsp"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==1000010020).groupby(level=[0,1]).sum().rename("nd"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==1000010030).groupby(level=[0,1]).sum().rename("nt"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==1000020030).groupby(level=[0,1]).sum().rename("nhe3"))
+    mcdf = multicol_add(mcdf, (np.abs(mcprimdf.pdg)==1000020040).groupby(level=[0,1]).sum().rename("na"))
+
+    # particle counts w/ threshold
+    for identifier, (particle, threshold) in TRUE_KE_THRESHOLDS.items():
+        this_KE = mcprimdf[np.abs(mcprimdf.pdg)==PDG[particle][0]].genE - PDG[particle][2]
+        mcdf = multicol_add(mcdf, ((np.abs(mcprimdf.pdg)==PDG[particle][0]) & (this_KE > threshold)).groupby(level=[0,1]).sum().rename(identifier))
+ 
+    # muon info
+    mudf = mcprimdf[np.abs(mcprimdf.pdg)==13].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    mudf.columns = pd.MultiIndex.from_tuples([tuple(["mu"] + list(c)) for c in mudf.columns])
+
+    cpidf = mcprimdf[np.abs(mcprimdf.pdg)==211].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    cpidf.columns = pd.MultiIndex.from_tuples([tuple(["cpi"] + list(c)) for c in cpidf.columns])
+
+    pdf = mcprimdf[mcprimdf.pdg==2212].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    pdf.columns = pd.MultiIndex.from_tuples([tuple(["p"] + list(c)) for c in pdf.columns])
+
+    # electron info
+    edf = mcprimdf[np.abs(mcprimdf.pdg)==11].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    edf.columns = pd.MultiIndex.from_tuples([tuple(["e"] + list(c)) for c in edf.columns])
+
+    # deuteron info
+    h2df = mcprimdf[np.abs(mcprimdf.pdg)==1000010020].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    h2df.columns = pd.MultiIndex.from_tuples([tuple(["h2"] + list(c)) for c in h2df.columns])
+
+    # triton info
+    h3df = mcprimdf[np.abs(mcprimdf.pdg)==1000010030].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    h3df.columns = pd.MultiIndex.from_tuples([tuple(["h3"] + list(c)) for c in h3df.columns])
+
+    # helion info
+    he3df = mcprimdf[np.abs(mcprimdf.pdg)==1000020030].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    he3df.columns = pd.MultiIndex.from_tuples([tuple(["he3"] + list(c)) for c in he3df.columns])
+
+    #alpha info
+    he4df = mcprimdf[np.abs(mcprimdf.pdg)==1000020040].sort_values(mcprimdf.index.names[:2] + [("genE", "")]).groupby(level=[0,1]).last()
+    he4df.columns = pd.MultiIndex.from_tuples([tuple(["he4"] + list(c)) for c in he4df.columns])
+
+    mcdf = multicol_merge(mcdf, mudf, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, cpidf, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, pdf, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, edf, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, h2df, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, h3df, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, he3df, left_index=True, right_index=True, how="left", validate="one_to_one")
+    mcdf = multicol_merge(mcdf, he4df, left_index=True, right_index=True, how="left", validate="one_to_one")
+
+    mcprimdf = pd.concat([mcprimdf], axis=1, keys=['prim'])
+    mcdf = multicol_merge(mcdf, mcprimdf, left_index=True, right_index=True, how="left", validate="one_to_many", suffixes=("","_prim"))
 
     # primary track variables
     mcdf.loc[:, ('mu','totp','')] = np.sqrt(mcdf.mu.genp.x**2 + mcdf.mu.genp.y**2 + mcdf.mu.genp.z**2)
@@ -460,7 +623,7 @@ def make_all_pandora_df(f):
     return pfpdf
 
 def make_pandora_df_calo_update(f, **trkArgs):
-    pandoradf = make_pandora_df(f, trkScoreCut=False, trkDistCut=50., cutClearCosmic=True, requireFiducial=False, updatecalo=True, **trkArgs)
+    pandoradf = make_pandora_df(f, trkScoreCut=False, trkDistCut=50., cutClearCosmic=False, requireFiducial=False, updatecalo=True, **trkArgs)
     return pandoradf
 
 def make_pandora_df(f, trkScoreCut=False, trkDistCut=50., cutClearCosmic=False, requireFiducial=False, updatecalo=False, **trkArgs):
@@ -495,8 +658,8 @@ def make_pandora_df(f, trkScoreCut=False, trkDistCut=50., cutClearCosmic=False, 
             #    print(trkhitdf[trkhitdf.rr < 26.].loc[(3, 0, 1), ['dedx', 'dedx_redo', 'dedx_bias', 'dqdx', 'dqdx_redo', 'etau_corr', 'yz_scale', 'integ_ov_pitch', 'integral', 'pitch', 'tpc', 'x', 'y', 'z', 'run', 'iov', 'rho', 'rr']])
             #    print(trkhitdf[trkhitdf.rr < 26.].loc[(4, 0, 1), ['dedx', 'dedx_redo', 'dedx_bias', 'dqdx', 'dqdx_redo', 'etau_corr', 'yz_scale', 'integ_ov_pitch', 'integral', 'pitch', 'tpc', 'x', 'y', 'z', 'run', 'iov', 'rho', 'rr']])
             #    print(trkhitdf[trkhitdf.rr < 26.].loc[(5, 1, 0), ['dedx', 'dedx_redo', 'dedx_bias', 'dqdx', 'dqdx_redo', 'etau_corr', 'yz_scale', 'integ_ov_pitch', 'integral', 'pitch', 'tpc', 'x', 'y', 'z', 'run', 'iov', 'rho', 'rr']])
-            for par in ['muon', 'proton']:
-                this_chi2_new, this_chi2_ndof = chi2pid.chi2par(trkhitdf, dedxname="dedx_redo", par=par)
+            for par in ['muon', 'proton', 'deuteron', 'kaon']:
+                this_chi2_new, this_chi2_ndof = chi2pid.chi2par(trkhitdf, dedxname="dedx", par=par)
                 this_chi2_col = ('pfp', 'trk', 'chi2pid', 'I' + str(plane), 'chi2_' + par + '_new', '')
                 this_ndof_col = ('pfp', 'trk', 'chi2pid', 'I' + str(plane), 'ndof_' + par + '_new', '')
                 trkdf[this_chi2_col] = this_chi2_new
@@ -524,6 +687,16 @@ def make_pandora_df(f, trkScoreCut=False, trkDistCut=50., cutClearCosmic=False, 
 
     #print(slcdf.pfp.trk.chi2pid.head(50))
     return slcdf
+
+def make_mctruthdf(f):
+    mctrunudf = make_mctrunu_df(f)
+    mcprimdf = make_mcprimdf(f)
+    mchdrdf = make_mchdrdf2(f)
+    mctrunudf = multicol_merge(mctrunudf, mcprimdf, left_index=True, right_index=True, how="right", validate="one_to_many")
+    mctrunudf = multicol_merge(mctrunudf, mchdrdf, left_index=True, right_index=True, how="right", validate="one_to_many")
+
+    return mctrunudf
+
 
 def make_stubs(f, det="ICARUS"):
     stubdf = loadbranches(f["recTree"], stubbranches)
@@ -873,3 +1046,7 @@ def make_spine_flash_df(f):
     spine_flash_df = reduce(lambda l, r: l.join(r, how='outer'), dfs)
 
     return spine_flash_df
+
+def make_mctrunu_df(f):
+    mctrunudf = loadbranches(f["recTree"], mcbranches)
+    return mctrunudf
